@@ -1,0 +1,1457 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CodeRunner – Nauka Programowania</title>
+  <style>
+    /* ── RESET & BASE ─────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0d0d0d;
+      --hud-bg:    #0a0a1a;
+      --green:     #00ff41;
+      --green-dim: #005c18;
+      --yellow:    #ffcc00;
+      --red:       #ff4444;
+      --blue:      #4af0ff;
+      --white:     #e8ffe8;
+      --font-mono: 'Courier New', Courier, monospace;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--green);
+      font-family: var(--font-mono);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      min-height: 100vh;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    /* ── HUD ──────────────────────────────────────────────────────── */
+    #hud {
+      width: 800px;
+      background: var(--hud-bg);
+      border: 1px solid var(--green-dim);
+      border-bottom: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 16px;
+      font-size: 13px;
+      letter-spacing: 0.05em;
+      flex-shrink: 0;
+    }
+
+    #hud .hud-block { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    #hud .hud-label { font-size: 10px; color: var(--green-dim); text-transform: uppercase; }
+    #hud .hud-value { font-size: 18px; font-weight: bold; color: var(--green); }
+    #hud .hud-value.red   { color: var(--red); }
+    #hud .hud-value.yellow{ color: var(--yellow); }
+    #hud .hud-value.blue  { color: var(--blue); }
+
+    /* lives as hearts */
+    #lives-display span { font-size: 16px; margin: 0 1px; }
+
+    /* ── CANVAS WRAPPER ───────────────────────────────────────────── */
+    #canvas-wrap {
+      position: relative;
+      width: 800px;
+      flex-shrink: 0;
+    }
+
+    canvas {
+      display: block;
+      border: 1px solid var(--green-dim);
+      background: var(--bg);
+      image-rendering: pixelated;
+    }
+
+    /* ── OVERLAY (start / pause / game-over / win) ────────────────── */
+    #overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(0,0,0,0.82);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      z-index: 10;
+    }
+
+    #overlay h1 {
+      font-size: 36px;
+      color: var(--green);
+      text-shadow: 0 0 18px var(--green);
+      letter-spacing: 0.12em;
+    }
+
+    #overlay p {
+      font-size: 14px;
+      color: var(--white);
+      text-align: center;
+      max-width: 500px;
+      line-height: 1.7;
+    }
+
+    #overlay .hint {
+      font-size: 12px;
+      color: var(--green-dim);
+    }
+
+    .btn {
+      padding: 10px 28px;
+      background: transparent;
+      border: 2px solid var(--green);
+      color: var(--green);
+      font-family: var(--font-mono);
+      font-size: 15px;
+      cursor: pointer;
+      letter-spacing: 0.08em;
+      transition: background 0.15s, color 0.15s;
+    }
+    .btn:hover { background: var(--green); color: var(--bg); }
+
+    /* ── INFO BAR (token legend) ──────────────────────────────────── */
+    #info-bar {
+      width: 800px;
+      background: var(--hud-bg);
+      border: 1px solid var(--green-dim);
+      border-top: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      padding: 5px 16px;
+      font-size: 11px;
+      color: var(--green-dim);
+      flex-shrink: 0;
+    }
+    #info-bar span { display: flex; align-items: center; gap: 5px; }
+
+    /* ── CONTROLS HINT ────────────────────────────────────────────── */
+    #controls-hint {
+      width: 800px;
+      text-align: center;
+      font-size: 11px;
+      color: var(--green-dim);
+      padding: 5px;
+      flex-shrink: 0;
+    }
+
+    /* CRT scanline effect overlay */
+    #canvas-wrap::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 3px,
+        rgba(0,0,0,0.07) 3px,
+        rgba(0,0,0,0.07) 4px
+      );
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── HUD ──────────────────────────────────────────────────────────── -->
+<div id="hud">
+  <div class="hud-block">
+    <span class="hud-label">Punkty</span>
+    <span class="hud-value yellow" id="score-display">0</span>
+  </div>
+  <div class="hud-block">
+    <span class="hud-label">Poziom</span>
+    <span class="hud-value blue" id="level-display">1</span>
+  </div>
+  <div class="hud-block">
+    <span class="hud-label">Tokeny</span>
+    <span class="hud-value" id="tokens-display">0 / 0</span>
+  </div>
+  <div class="hud-block">
+    <span class="hud-label">Życia</span>
+    <span class="hud-value red" id="lives-display">♥ ♥ ♥</span>
+  </div>
+  <div class="hud-block">
+    <span class="hud-label">Combo</span>
+    <span class="hud-value" id="combo-display">x1</span>
+  </div>
+</div>
+
+<!-- ── GAME CANVAS ───────────────────────────────────────────────────── -->
+<div id="canvas-wrap">
+  <canvas id="gameCanvas" width="800" height="480"></canvas>
+
+  <!-- OVERLAY (start screen) -->
+  <div id="overlay">
+    <h1>&gt; CODE_RUNNER &lt;</h1>
+    <p>
+      Wciel się w programistę i zbieraj <strong style="color:#ffcc00">tokeny kodu</strong>:
+      zmienne, pętle i funkcje.<br>
+      Unikaj <strong style="color:#ff4444">bugów</strong> — każde zderzenie kosztuje życie.<br>
+      Skocz na platformy, zbierz wszystkie tokeny, przejdź do następnego poziomu!
+    </p>
+    <p class="hint">← → / A D — ruch &nbsp;|&nbsp; ↑ / W / Spacja — skok &nbsp;|&nbsp; P — pauza</p>
+    <button class="btn" id="start-btn" onclick="startGame()">[ START ]</button>
+  </div>
+</div>
+
+<!-- ── INFO BAR ──────────────────────────────────────────────────────── -->
+<div id="info-bar">
+  <span><span style="color:#ffcc00">■</span> Zmienna (+10)</span>
+  <span><span style="color:#00ff41">■</span> Pętla (+20)</span>
+  <span><span style="color:#4af0ff">■</span> Funkcja (+30)</span>
+  <span><span style="color:#ff4444">●</span> Bug (−życie)</span>
+  <span><span style="color:#ffffff">▬</span> Platforma</span>
+</div>
+
+<!-- ── CONTROLS ───────────────────────────────────────────────────────── -->
+<div id="controls-hint">
+  Sterowanie: <strong>← →</strong> lub <strong>A D</strong> — ruch &nbsp;|&nbsp;
+  <strong>↑</strong> lub <strong>W</strong> lub <strong>Spacja</strong> — skok &nbsp;|&nbsp;
+  <strong>P</strong> — pauza
+</div>
+
+<script>
+/* =====================================================================
+   CodeRunner — gra edukacyjna do nauki programowania
+   Struktura: Konfiguracja → Stan → Klasy obiektów → Logika gry →
+              Rysowanie → Zdarzenia → Inicjalizacja
+   ===================================================================== */
+
+// ═══════════════════════════════════════════════════════════════════════
+// 1. KONFIGURACJA GRY
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * CONFIG — obiekt konfiguracyjny gry.
+ * Zawiera wszystkie stałe: rozmiary, prędkości, wartości punktowe.
+ * Centralny punkt zmian — modyfikuj tutaj, nie w logice gry.
+ */
+const CONFIG = {
+  WIDTH:           800,
+  HEIGHT:          480,
+  GRAVITY:         0.55,
+  PLAYER_SPEED:    3.8,
+  PLAYER_JUMP:    -13,
+  PLAYER_W:        28,
+  PLAYER_H:        36,
+  GROUND_Y:        430,
+
+  TOKEN_TYPES: [
+    { label: 'var',      color: '#ffcc00', points: 10, w: 22, h: 22 },
+    { label: 'loop',     color: '#00ff41', points: 20, w: 22, h: 22 },
+    { label: 'function', color: '#4af0ff', points: 30, w: 24, h: 24 },
+  ],
+
+  BUG_SPEED_BASE:  1.8,
+  BUG_W:           26,
+  BUG_H:           22,
+
+  PARTICLE_LIFE:   30,  // klatek
+  COMBO_TIMEOUT:   120, // klatek (2 sekundy przy 60fps)
+
+  LEVELS: [
+    // Każdy poziom: ile tokenów, ile bugów, ile platform
+    { tokens: 6,  bugs: 2, platforms: 3 },
+    { tokens: 8,  bugs: 3, platforms: 4 },
+    { tokens: 10, bugs: 4, platforms: 5 },
+    { tokens: 12, bugs: 5, platforms: 6 },
+    { tokens: 14, bugs: 6, platforms: 7 },
+  ],
+};
+
+// ═══════════════════════════════════════════════════════════════════════
+// 2. STAN GRY
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * STATE — jedyny mutowalny stan gry.
+ * Wszystkie zmienne opisujące aktualną sytuację są tu przechowywane.
+ * Separacja stanu od logiki ułatwia debugowanie i testowanie.
+ */
+const STATE = {
+  running:       false,   // czy pętla gry działa
+  paused:        false,   // czy gra jest zapauzowana
+  gameOver:      false,
+  won:           false,
+  score:         0,
+  lives:         3,
+  level:         0,       // indeks w CONFIG.LEVELS (0-based)
+  combo:         1,       // aktualny mnożnik combo
+  comboTimer:    0,       // odliczanie wygaśnięcia combo
+  tokensLeft:    0,
+  totalTokens:   0,
+  player:        null,
+  platforms:     [],
+  tokens:        [],
+  bugs:          [],
+  particles:     [],
+  floatingTexts: [],      // teksty "+10" unoszące się po zebraniu
+  animFrame:     null,
+  keys:          {},      // mapa wciśniętych klawiszy
+  invincible:    0,       // klatki nietykalności po uderzeniu
+  bgStars:       [],      // dekoracyjne "gwiazdki" w tle
+};
+
+// ═══════════════════════════════════════════════════════════════════════
+// 3. CANVAS I KONTEKST
+// ═══════════════════════════════════════════════════════════════════════
+
+const canvas = document.getElementById('gameCanvas');
+const ctx    = canvas.getContext('2d');
+
+// ═══════════════════════════════════════════════════════════════════════
+// 4. KLASY OBIEKTÓW GRY
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * Player — klasa reprezentująca postać gracza.
+ * Przechowuje pozycję, prędkość i stan animacji.
+ * Metoda update() obsługuje fizykę i sterowanie.
+ * Metoda draw() rysuje postać na canvas.
+ *
+ * @param {number} x - startowa pozycja X
+ * @param {number} y - startowa pozycja Y
+ */
+class Player {
+  constructor(x, y) {
+    this.x      = x;
+    this.y      = y;
+    this.vx     = 0;   // prędkość pozioma
+    this.vy     = 0;   // prędkość pionowa
+    this.w      = CONFIG.PLAYER_W;
+    this.h      = CONFIG.PLAYER_H;
+    this.onGround = false;
+    this.facing   = 1; // 1 = prawo, -1 = lewo
+    this.frame    = 0; // klatka animacji chodu
+    this.frameTimer = 0;
+  }
+
+  /**
+   * update() — aktualizuje fizykę i pozycję gracza.
+   * Wywoływana każdą klatkę przez gameLoop().
+   * Czyta STATE.keys, stosuje grawitację, sprawdza kolizje z platformami.
+   * Nie przyjmuje argumentów, nie zwraca wartości.
+   */
+  update() {
+    // --- Sterowanie poziome ---
+    const left  = STATE.keys['ArrowLeft']  || STATE.keys['a'] || STATE.keys['A'];
+    const right = STATE.keys['ArrowRight'] || STATE.keys['d'] || STATE.keys['D'];
+    const jump  = STATE.keys['ArrowUp']    || STATE.keys['w'] || STATE.keys['W'] || STATE.keys[' '];
+
+    if (left)  { this.vx = -CONFIG.PLAYER_SPEED; this.facing = -1; }
+    else if (right) { this.vx =  CONFIG.PLAYER_SPEED; this.facing =  1; }
+    else        { this.vx *= 0.75; } // tarcie
+
+    // --- Skok ---
+    if (jump && this.onGround) {
+      this.vy = CONFIG.PLAYER_JUMP;
+      this.onGround = false;
+    }
+
+    // --- Grawitacja ---
+    this.vy += CONFIG.GRAVITY;
+
+    // --- Ruch ---
+    this.x += this.vx;
+    this.y += this.vy;
+
+    // --- Granice ekranu (poziomo) ---
+    if (this.x < 0)                        this.x = 0;
+    if (this.x + this.w > CONFIG.WIDTH)    this.x = CONFIG.WIDTH - this.w;
+
+    // --- Podłoga ---
+    this.onGround = false;
+    if (this.y + this.h >= CONFIG.GROUND_Y) {
+      this.y        = CONFIG.GROUND_Y - this.h;
+      this.vy       = 0;
+      this.onGround = true;
+    }
+
+    // --- Platformy ---
+    for (const p of STATE.platforms) {
+      if (resolvePlatformCollision(this, p)) {
+        this.onGround = true;
+      }
+    }
+
+    // --- Animacja chodu ---
+    if (Math.abs(this.vx) > 0.3 && this.onGround) {
+      this.frameTimer++;
+      if (this.frameTimer > 8) { this.frame = (this.frame + 1) % 2; this.frameTimer = 0; }
+    } else {
+      this.frame = 0;
+    }
+  }
+
+  /**
+   * draw() — rysuje gracza piksel-art stylem na canvas.
+   * Wywoływana każdą klatkę przez drawScene().
+   * Stosuje efekt mrugania podczas nietykalności (STATE.invincible).
+   * Nie przyjmuje argumentów, nie zwraca wartości.
+   */
+  draw() {
+    if (STATE.invincible > 0 && Math.floor(STATE.invincible / 4) % 2 === 0) return;
+
+    ctx.save();
+    ctx.translate(this.x + this.w / 2, this.y + this.h / 2);
+    ctx.scale(this.facing, 1);
+
+    const W = this.w, H = this.h;
+    const hw = W / 2, hh = H / 2;
+
+    // Cień
+    ctx.fillStyle = 'rgba(0,255,65,0.12)';
+    ctx.beginPath();
+    ctx.ellipse(0, hh + 2, hw * 0.8, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ciało — zielony "hacker"
+    ctx.fillStyle = '#00cc33';
+    ctx.fillRect(-hw, -hh + 8, W, H - 8);
+
+    // Głowa
+    ctx.fillStyle = '#00ff41';
+    ctx.fillRect(-hw + 4, -hh, W - 8, 14);
+
+    // Ekran laptopa (na brzuchu)
+    ctx.fillStyle = '#0a0a1a';
+    ctx.fillRect(-hw + 5, -hh + 14, W - 10, H - 22);
+    ctx.fillStyle = '#00ff41';
+    ctx.font = 'bold 8px Courier New';
+    ctx.textAlign = 'center';
+    ctx.fillText(this.frame === 0 ? '<>' : '/>', 0, -hh + 26);
+
+    // Oczy
+    ctx.fillStyle = '#0d0d0d';
+    ctx.fillRect(-hw + 7, -hh + 3, 4, 4);
+    ctx.fillRect(-hw + 15, -hh + 3, 4, 4);
+
+    ctx.restore();
+  }
+
+  /**
+   * getBounds() — zwraca prostokąt kolizji gracza.
+   * Wywoływana przez checkCollisions() do wykrywania kolizji.
+   * Nie przyjmuje argumentów.
+   * @returns {{ x, y, w, h }} prostokąt ograniczający postać
+   */
+  getBounds() {
+    return { x: this.x + 4, y: this.y + 2, w: this.w - 8, h: this.h - 2 };
+  }
+}
+
+/**
+ * Token — klasa reprezentująca token kodu do zebrania.
+ * Typy: 'var' (zmienna), 'loop' (pętla), 'function' (funkcja).
+ * Każdy typ ma inny kolor i wartość punktową.
+ *
+ * @param {number} x       - pozycja X
+ * @param {number} y       - pozycja Y
+ * @param {object} typeDef - obiekt z CONFIG.TOKEN_TYPES
+ */
+class Token {
+  constructor(x, y, typeDef) {
+    this.x        = x;
+    this.y        = y;
+    this.w        = typeDef.w;
+    this.h        = typeDef.h;
+    this.label    = typeDef.label;
+    this.color    = typeDef.color;
+    this.points   = typeDef.points;
+    this.active   = true;
+    this.bobTimer = Math.random() * Math.PI * 2; // losowa faza kołysania
+  }
+
+  /**
+   * update() — animuje kołysanie tokenu góra–dół.
+   * Wywoływana każdą klatkę przez gameLoop().
+   * Nie przyjmuje argumentów, nie zwraca wartości.
+   */
+  update() {
+    this.bobTimer += 0.06;
+  }
+
+  /**
+   * draw() — rysuje token z efektem kołysania i poświaty.
+   * Wywoływana każdą klatkę przez drawScene().
+   * Nie przyjmuje argumentów, nie zwraca wartości.
+   */
+  draw() {
+    if (!this.active) return;
+    const yOff = Math.sin(this.bobTimer) * 4;
+
+    ctx.save();
+    // Poświata
+    ctx.shadowColor = this.color;
+    ctx.shadowBlur  = 10;
+
+    ctx.fillStyle = this.color;
+    ctx.fillRect(this.x, this.y + yOff, this.w, this.h);
+
+    ctx.shadowBlur = 0;
+    ctx.fillStyle  = '#0d0d0d';
+    ctx.font       = 'bold 8px Courier New';
+    ctx.textAlign  = 'center';
+
+    // Skrócona etykieta w środku tokenu
+    const short = { var: 'var', loop: '{}', function: 'fn()' }[this.label];
+    ctx.fillText(short, this.x + this.w / 2, this.y + yOff + this.h / 2 + 3);
+    ctx.restore();
+  }
+
+  /**
+   * getBounds() — zwraca prostokąt kolizji tokenu.
+   * Wywoływana przez checkCollisions().
+   * @returns {{ x, y, w, h }}
+   */
+  getBounds() {
+    return { x: this.x, y: this.y, w: this.w, h: this.h };
+  }
+}
+
+/**
+ * Bug — klasa reprezentująca wrogi obiekt (bug/błąd).
+ * Porusza się poziomo po platformie lub po podłodze.
+ * Odbija się od krawędzi platformy lub ekranu.
+ *
+ * @param {number} x       - startowa pozycja X
+ * @param {number} y       - startowa pozycja Y
+ * @param {number} speed   - prędkość pozioma (może być ujemna)
+ * @param {number} minX    - lewa granica ruchu
+ * @param {number} maxX    - prawa granica ruchu
+ */
+class Bug {
+  constructor(x, y, speed, minX, maxX) {
+    this.x      = x;
+    this.y      = y;
+    this.w      = CONFIG.BUG_W;
+    this.h      = CONFIG.BUG_H;
+    this.speed  = speed;
+    this.minX   = minX;
+    this.maxX   = maxX;
+    this.frame  = 0;
+    this.fTimer = 0;
+  }
+
+  /**
+   * update() — przesuwa buga i odbija od granic.
+   * Wywoływana każdą klatkę przez gameLoop().
+   * Nie przyjmuje argumentów, nie zwraca wartości.
+   */
+  update() {
+    this.x += this.speed;
+    if (this.x <= this.minX || this.x + this.w >= this.maxX) {
+      this.speed *= -1;
+    }
+    // Animacja "chodzenia"
+    this.fTimer++;
+    if (this.fTimer > 12) { this.frame = (this.frame + 1) % 2; this.fTimer = 0; }
+  }
+
+  /**
+   * draw() — rysuje buga jako czerwony "błąd" z ikoną.
+   * Wywoływana każdą klatkę przez drawScene().
+   * Nie przyjmuje argumentów, nie zwraca wartości.
+   */
+  draw() {
+    ctx.save();
+    ctx.translate(this.x + this.w / 2, this.y + this.h / 2);
+    if (this.speed < 0) ctx.scale(-1, 1);
+
+    ctx.shadowColor = '#ff4444';
+    ctx.shadowBlur  = 8;
+
+    // Karapaks buga
+    ctx.fillStyle = '#ff2222';
+    ctx.beginPath();
+    ctx.ellipse(0, 2, this.w / 2 - 2, this.h / 2 - 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ikona '!'
+    ctx.shadowBlur = 0;
+    ctx.fillStyle  = '#fff';
+    ctx.font       = 'bold 11px Courier New';
+    ctx.textAlign  = 'center';
+    ctx.fillText('!', 0, 6);
+
+    // Nogi (animowane)
+    ctx.strokeStyle = '#ff6666';
+    ctx.lineWidth   = 1.5;
+    const legY = this.h / 2 - 1;
+    const legs = this.frame === 0 ? [-8, -4, 4, 8] : [-6, -2, 2, 6];
+    for (const lx of legs) {
+      ctx.beginPath();
+      ctx.moveTo(lx, 2);
+      ctx.lineTo(lx, legY);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * getBounds() — zwraca prostokąt kolizji buga.
+   * @returns {{ x, y, w, h }}
+   */
+  getBounds() {
+    return { x: this.x + 3, y: this.y + 3, w: this.w - 6, h: this.h - 4 };
+  }
+}
+
+/**
+ * Platform — klasa reprezentująca statyczną platformę.
+ *
+ * @param {number} x - pozycja X
+ * @param {number} y - pozycja Y
+ * @param {number} w - szerokość
+ * @param {number} h - wysokość (domyślnie 14)
+ */
+class Platform {
+  constructor(x, y, w, h = 14) {
+    this.x = x;
+    this.y = y;
+    this.w = w;
+    this.h = h;
+  }
+
+  /**
+   * draw() — rysuje platformę w stylu terminala.
+   * Wywoływana każdą klatkę przez drawScene().
+   * Nie przyjmuje argumentów, nie zwraca wartości.
+   */
+  draw() {
+    ctx.fillStyle = '#112211';
+    ctx.fillRect(this.x, this.y, this.w, this.h);
+    ctx.fillStyle = '#00ff41';
+    ctx.fillRect(this.x, this.y, this.w, 3);
+    // Wzór kratki
+    ctx.fillStyle = '#005c18';
+    for (let i = 0; i < this.w; i += 16) {
+      ctx.fillRect(this.x + i, this.y + 4, 8, 4);
+    }
+  }
+}
+
+/**
+ * Particle — cząsteczka efektu wybuchowego przy zebraniu tokenu / śmierci buga.
+ *
+ * @param {number} x     - pozycja X
+ * @param {number} y     - pozycja Y
+ * @param {string} color - kolor cząsteczki
+ */
+class Particle {
+  constructor(x, y, color) {
+    this.x     = x;
+    this.y     = y;
+    this.color = color;
+    this.vx    = (Math.random() - 0.5) * 5;
+    this.vy    = (Math.random() - 0.5) * 5 - 2;
+    this.life  = CONFIG.PARTICLE_LIFE;
+    this.size  = Math.random() * 4 + 2;
+  }
+
+  /**
+   * update() — przesuwa cząsteczkę i zmniejsza jej życie.
+   * Wywoływana każdą klatkę przez gameLoop().
+   * @returns {boolean} false gdy cząsteczka powinna zniknąć
+   */
+  update() {
+    this.x    += this.vx;
+    this.y    += this.vy;
+    this.vy   += 0.15;
+    this.life -= 1;
+    return this.life > 0;
+  }
+
+  /**
+   * draw() — rysuje cząsteczkę z przezroczystością zależną od życia.
+   * Wywoływana każdą klatkę przez drawScene().
+   * Nie przyjmuje argumentów, nie zwraca wartości.
+   */
+  draw() {
+    const alpha = this.life / CONFIG.PARTICLE_LIFE;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle   = this.color;
+    ctx.fillRect(this.x, this.y, this.size, this.size);
+    ctx.globalAlpha = 1;
+  }
+}
+
+/**
+ * FloatingText — tekst unoszący się w górę po zdarzeniu (np. "+30").
+ *
+ * @param {number} x    - pozycja X
+ * @param {number} y    - pozycja Y
+ * @param {string} text - wyświetlany napis
+ * @param {string} color- kolor napisu
+ */
+class FloatingText {
+  constructor(x, y, text, color) {
+    this.x     = x;
+    this.y     = y;
+    this.text  = text;
+    this.color = color;
+    this.life  = 50;
+    this.vy    = -1.2;
+  }
+
+  /**
+   * update() — przesuwa tekst w górę i skraca życie.
+   * @returns {boolean} false gdy tekst powinien zniknąć
+   */
+  update() {
+    this.y    += this.vy;
+    this.life -= 1;
+    return this.life > 0;
+  }
+
+  /**
+   * draw() — rysuje unoszący się tekst z zanikaniem.
+   * Wywoływana każdą klatkę przez drawScene().
+   * Nie przyjmuje argumentów, nie zwraca wartości.
+   */
+  draw() {
+    const alpha = Math.min(1, this.life / 20);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle   = this.color;
+    ctx.font        = 'bold 14px Courier New';
+    ctx.textAlign   = 'center';
+    ctx.fillText(this.text, this.x, this.y);
+    ctx.globalAlpha = 1;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 5. FUNKCJE POMOCNICZE — KOLIZJE
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * rectsOverlap() — sprawdza, czy dwa prostokąty nachodzą na siebie (AABB).
+ * Podstawowy algorytm detekcji kolizji. Wywoływana przez checkCollisions().
+ *
+ * @param {object} a - prostokąt { x, y, w, h }
+ * @param {object} b - prostokąt { x, y, w, h }
+ * @returns {boolean} true jeśli prostokąty się nakładają
+ */
+function rectsOverlap(a, b) {
+  return (
+    a.x < b.x + b.w &&
+    a.x + a.w > b.x &&
+    a.y < b.y + b.h &&
+    a.y + a.h > b.y
+  );
+}
+
+/**
+ * resolvePlatformCollision() — sprawdza i rozwiązuje kolizję gracza z platformą.
+ * Gracz może wylądować na platformie tylko z góry (one-way platform).
+ * Wywoływana przez Player.update().
+ *
+ * @param {Player}   player   - obiekt gracza
+ * @param {Platform} platform - obiekt platformy
+ * @returns {boolean} true jeśli gracz właśnie wylądował na platformie
+ */
+function resolvePlatformCollision(player, platform) {
+  const px = player.x, py = player.y, pw = player.w, ph = player.h;
+  const platX = platform.x, platY = platform.y, platW = platform.w;
+
+  const prevBottom = py + ph - player.vy; // pozycja w poprzedniej klatce
+
+  const overlapH = px + pw > platX && px < platX + platW;
+  const fallingThrough = prevBottom <= platY + 2 && py + ph >= platY;
+
+  if (overlapH && fallingThrough && player.vy >= 0) {
+    player.y  = platY - ph;
+    player.vy = 0;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * checkCollisions() — główna funkcja detekcji kolizji.
+ * Sprawdza kolizje: gracz↔tokeny i gracz↔bugi.
+ * Wywoływana każdą klatkę przez gameLoop().
+ * Nie przyjmuje argumentów, nie zwraca wartości.
+ * Modyfikuje STATE (punkty, życia, cząsteczki, tokensLeft).
+ */
+function checkCollisions() {
+  const pb = STATE.player.getBounds();
+
+  // --- Gracz ↔ Tokeny ---
+  for (const t of STATE.tokens) {
+    if (!t.active) continue;
+    if (rectsOverlap(pb, t.getBounds())) {
+      collectToken(t);
+    }
+  }
+
+  // --- Gracz ↔ Bugi ---
+  if (STATE.invincible > 0) return;
+  for (const bug of STATE.bugs) {
+    if (rectsOverlap(pb, bug.getBounds())) {
+      hitByBug(bug);
+      return; // tylko jedno trafienie na klatkę
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 6. FUNKCJE LOGIKI GRY
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * collectToken() — obsługuje zebranie tokenu przez gracza.
+ * Oblicza punkty z uwzględnieniem combo, tworzy efekty wizualne.
+ * Wywoływana przez checkCollisions() gdy nastąpi kolizja gracza z tokenem.
+ *
+ * @param {Token} token - zebrany token
+ */
+function collectToken(token) {
+  token.active = false;
+  STATE.tokensLeft--;
+
+  // Combo: każdy kolejny token zebrany w oknie czasowym mnożnik rośnie
+  STATE.combo      = Math.min(STATE.combo + 1, 5);
+  STATE.comboTimer = CONFIG.COMBO_TIMEOUT;
+
+  const earned = token.points * STATE.combo;
+  STATE.score += earned;
+
+  // Cząsteczki wybuchu
+  spawnParticles(token.x + token.w / 2, token.y + token.h / 2, token.color, 12);
+
+  // Unoszący się tekst z wynikiem
+  const comboStr = STATE.combo > 1 ? ` x${STATE.combo}` : '';
+  STATE.floatingTexts.push(
+    new FloatingText(token.x + token.w / 2, token.y, `+${earned}${comboStr}`, token.color)
+  );
+
+  updateHUD();
+
+  // Sprawdź czy poziom ukończony
+  if (STATE.tokensLeft === 0) {
+    setTimeout(() => nextLevel(), 600);
+  }
+}
+
+/**
+ * hitByBug() — obsługuje trafienie gracza przez buga.
+ * Odejmuje życie, uruchamia nietykalność, aktualizuje HUD.
+ * Wywołuje gameOverScreen() jeśli brakuje żyć.
+ * Wywoływana przez checkCollisions().
+ *
+ * @param {Bug} bug - bug który trafił gracza (dla efektów wizualnych)
+ */
+function hitByBug(bug) {
+  STATE.lives--;
+  STATE.invincible = 90; // ~1.5 s nietykalności
+  STATE.combo      = 1;  // reset combo po trafieniu
+
+  spawnParticles(STATE.player.x + STATE.player.w / 2,
+                 STATE.player.y + STATE.player.h / 2, '#ff4444', 16);
+
+  STATE.floatingTexts.push(
+    new FloatingText(STATE.player.x + STATE.player.w / 2,
+                     STATE.player.y, '−ŻYCIE', '#ff4444')
+  );
+
+  updateHUD();
+
+  if (STATE.lives <= 0) {
+    STATE.gameOver = true;
+    STATE.running  = false;
+    showOverlay('gameover');
+  }
+}
+
+/**
+ * spawnParticles() — tworzy grupę cząsteczek efektu wybuchowego.
+ * Wywoływana przez collectToken() i hitByBug().
+ *
+ * @param {number} x     - centrum wybuchu X
+ * @param {number} y     - centrum wybuchu Y
+ * @param {string} color - kolor cząsteczek
+ * @param {number} count - liczba cząsteczek
+ */
+function spawnParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    STATE.particles.push(new Particle(x, y, color));
+  }
+}
+
+/**
+ * nextLevel() — awansuje grę do następnego poziomu lub kończy grę wygraną.
+ * Czyści bieżące obiekty, inicjalizuje nowy poziom.
+ * Wywoływana przez collectToken() gdy STATE.tokensLeft === 0.
+ * Nie przyjmuje argumentów, nie zwraca wartości.
+ */
+function nextLevel() {
+  STATE.level++;
+  if (STATE.level >= CONFIG.LEVELS.length) {
+    STATE.won     = true;
+    STATE.running = false;
+    showOverlay('win');
+    return;
+  }
+  initLevel();
+}
+
+/**
+ * initLevel() — inicjalizuje bieżący poziom gry.
+ * Tworzy platformy, tokeny i bugi zgodnie z CONFIG.LEVELS[STATE.level].
+ * Resetuje pozycję gracza i cząsteczki.
+ * Wywoływana przez startGame() i nextLevel().
+ * Nie przyjmuje argumentów, nie zwraca wartości.
+ */
+function initLevel() {
+  const lvl = CONFIG.LEVELS[STATE.level];
+
+  // Resetuj listy obiektów
+  STATE.particles     = [];
+  STATE.floatingTexts = [];
+  STATE.tokens        = [];
+  STATE.bugs          = [];
+  STATE.platforms     = [];
+
+  // Gracz na starcie
+  STATE.player = new Player(60, CONFIG.GROUND_Y - CONFIG.PLAYER_H);
+
+  // Generuj platformy
+  STATE.platforms = generatePlatforms(lvl.platforms);
+
+  // Generuj tokeny na platformach i na podłodze
+  generateTokens(lvl.tokens);
+
+  // Generuj bugi
+  generateBugs(lvl.bugs);
+
+  STATE.tokensLeft  = lvl.tokens;
+  STATE.totalTokens = lvl.tokens;
+  STATE.invincible  = 0;
+  STATE.combo       = 1;
+  STATE.comboTimer  = 0;
+
+  updateHUD();
+  hideOverlay();
+}
+
+/**
+ * generatePlatforms() — losowo generuje platformy w scenie.
+ * Rozkłada je na różnych wysokościach, unikając nakładania.
+ * Wywoływana przez initLevel().
+ *
+ * @param {number} count - liczba platform do wygenerowania
+ * @returns {Platform[]} tablica obiektów Platform
+ */
+function generatePlatforms(count) {
+  const plats = [];
+  const heights = [310, 260, 200, 150, 340, 280, 230];
+  const xSlots  = [30, 130, 240, 370, 490, 590, 670];
+
+  // Tasuj sloty
+  const shuffled = [...xSlots].sort(() => Math.random() - 0.5);
+
+  for (let i = 0; i < count; i++) {
+    const x = shuffled[i % shuffled.length] + Math.floor(Math.random() * 40);
+    const y = heights[i % heights.length];
+    const w = 90 + Math.floor(Math.random() * 60);
+    plats.push(new Platform(Math.min(x, CONFIG.WIDTH - w - 10), y, w));
+  }
+  return plats;
+}
+
+/**
+ * generateTokens() — losowo rozmieszcza tokeny na platformach i podłodze.
+ * Przypisuje typy z CONFIG.TOKEN_TYPES równomiernie.
+ * Wywoływana przez initLevel().
+ *
+ * @param {number} count - łączna liczba tokenów do wygenerowania
+ */
+function generateTokens(count) {
+  const positions = [];
+
+  // Tokeny na platformach
+  for (const p of STATE.platforms) {
+    const tx = p.x + Math.floor(Math.random() * Math.max(1, p.w - 30));
+    positions.push({ x: tx, y: p.y - 30 });
+  }
+
+  // Dopełnij tokenami na podłodze
+  while (positions.length < count) {
+    positions.push({
+      x: 40 + Math.floor(Math.random() * (CONFIG.WIDTH - 80)),
+      y: CONFIG.GROUND_Y - 34,
+    });
+  }
+
+  // Tasuj i utwórz tokeny
+  positions.sort(() => Math.random() - 0.5);
+  for (let i = 0; i < count; i++) {
+    const typeDef = CONFIG.TOKEN_TYPES[i % CONFIG.TOKEN_TYPES.length];
+    STATE.tokens.push(new Token(positions[i].x, positions[i].y, typeDef));
+  }
+}
+
+/**
+ * generateBugs() — tworzy bugi patrolujące platformy i podłogę.
+ * Każdy bug dostaje losową prędkość (skalowaną z poziomem gry).
+ * Wywoływana przez initLevel().
+ *
+ * @param {number} count - liczba bugów do wygenerowania
+ */
+function generateBugs(count) {
+  const speedBonus = STATE.level * 0.3;
+
+  for (let i = 0; i < count; i++) {
+    let x, y, minX, maxX;
+
+    if (i < STATE.platforms.length) {
+      // Bug na platformie
+      const p = STATE.platforms[i];
+      minX = p.x;
+      maxX = p.x + p.w;
+      x    = p.x + Math.floor(Math.random() * Math.max(1, p.w - CONFIG.BUG_W));
+      y    = p.y - CONFIG.BUG_H;
+    } else {
+      // Bug na podłodze
+      minX = 0;
+      maxX = CONFIG.WIDTH;
+      x    = Math.floor(Math.random() * (CONFIG.WIDTH - CONFIG.BUG_W));
+      y    = CONFIG.GROUND_Y - CONFIG.BUG_H;
+    }
+
+    const dir   = Math.random() < 0.5 ? 1 : -1;
+    const speed = (CONFIG.BUG_SPEED_BASE + speedBonus) * dir;
+    STATE.bugs.push(new Bug(x, y, speed, minX, maxX));
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 7. PĘTLA GRY
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * gameLoop() — główna pętla gry (game loop).
+ * Uruchamiana przez requestAnimationFrame co ~16ms (60fps).
+ * Kolejność: aktualizacja stanu → detekcja kolizji → rysowanie.
+ * Wywoływana rekurencyjnie przez siebie via requestAnimationFrame.
+ * Nie przyjmuje argumentów, nie zwraca wartości.
+ */
+function gameLoop() {
+  if (!STATE.running || STATE.paused) return;
+
+  // --- UPDATE (logika) ---
+  STATE.player.update();
+
+  for (const t of STATE.tokens)   t.update();
+  for (const b of STATE.bugs)     b.update();
+
+  STATE.particles     = STATE.particles.filter(p => p.update());
+  STATE.floatingTexts = STATE.floatingTexts.filter(ft => ft.update());
+
+  // Combo timer
+  if (STATE.comboTimer > 0) {
+    STATE.comboTimer--;
+    if (STATE.comboTimer === 0) STATE.combo = 1;
+  }
+
+  // Nietykalność
+  if (STATE.invincible > 0) STATE.invincible--;
+
+  // --- KOLIZJE ---
+  checkCollisions();
+
+  // --- DRAW ---
+  drawScene();
+
+  // --- KOLEJNA KLATKA ---
+  STATE.animFrame = requestAnimationFrame(gameLoop);
+
+  updateHUD();
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 8. RYSOWANIE SCENY
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * drawScene() — rysuje całą scenę gry w jednej klatce.
+ * Kolejność: tło → gwiazdki → podłoga → platformy → tokeny →
+ *            bugi → gracz → cząsteczki → teksty → siatka debugowa (opcja).
+ * Wywoływana przez gameLoop() każdą klatkę.
+ * Nie przyjmuje argumentów, nie zwraca wartości.
+ */
+function drawScene() {
+  // Wyczyść
+  ctx.fillStyle = '#0d0d0d';
+  ctx.fillRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
+
+  // Tło — deszcz kodu (matrix effect)
+  drawCodeRain();
+
+  // Podłoga
+  drawGround();
+
+  // Platformy
+  for (const p of STATE.platforms) p.draw();
+
+  // Tokeny
+  for (const t of STATE.tokens) t.draw();
+
+  // Bugi
+  for (const b of STATE.bugs) b.draw();
+
+  // Gracz
+  STATE.player.draw();
+
+  // Cząsteczki i teksty (efekty)
+  for (const p of STATE.particles)     p.draw();
+  for (const ft of STATE.floatingTexts) ft.draw();
+
+  // Pasek poziomu na dole
+  drawLevelIndicator();
+}
+
+/**
+ * drawGround() — rysuje linię podłogi z dekoracją.
+ * Wywoływana przez drawScene().
+ * Nie przyjmuje argumentów, nie zwraca wartości.
+ */
+function drawGround() {
+  ctx.fillStyle = '#112211';
+  ctx.fillRect(0, CONFIG.GROUND_Y, CONFIG.WIDTH, CONFIG.HEIGHT - CONFIG.GROUND_Y);
+  ctx.fillStyle = '#00ff41';
+  ctx.fillRect(0, CONFIG.GROUND_Y, CONFIG.WIDTH, 3);
+  ctx.fillStyle = '#005c18';
+  for (let i = 0; i < CONFIG.WIDTH; i += 20) {
+    ctx.fillRect(i, CONFIG.GROUND_Y + 4, 10, 6);
+  }
+}
+
+/**
+ * drawCodeRain() — rysuje animowany efekt spadającego kodu w tle.
+ * Używa STATE.bgStars jako tablicy kolumn z losowymi symbolami.
+ * Wywoływana przez drawScene().
+ * Nie przyjmuje argumentów, nie zwraca wartości.
+ */
+function drawCodeRain() {
+  ctx.font = '11px Courier New';
+  ctx.textAlign = 'center';
+  for (const s of STATE.bgStars) {
+    s.y += s.speed;
+    if (s.y > CONFIG.GROUND_Y) s.y = -10;
+    ctx.globalAlpha = s.alpha;
+    ctx.fillStyle   = '#00ff41';
+    ctx.fillText(s.char, s.x, s.y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * drawLevelIndicator() — rysuje poziomy wskaźnik postępu na dole ekranu.
+ * Pokazuje ile tokenów zostało do zebrania.
+ * Wywoływana przez drawScene().
+ * Nie przyjmuje argumentów, nie zwraca wartości.
+ */
+function drawLevelIndicator() {
+  const collected = STATE.totalTokens - STATE.tokensLeft;
+  const ratio     = STATE.totalTokens > 0 ? collected / STATE.totalTokens : 0;
+
+  ctx.fillStyle = '#1a1a2e';
+  ctx.fillRect(0, CONFIG.HEIGHT - 6, CONFIG.WIDTH, 6);
+  ctx.fillStyle = '#00ff41';
+  ctx.fillRect(0, CONFIG.HEIGHT - 6, CONFIG.WIDTH * ratio, 6);
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 9. HUD (HEADS-UP DISPLAY)
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * updateHUD() — synchronizuje elementy HTML HUD z aktualnym stanem gry.
+ * Aktualizuje: punkty, poziom, tokeny, życia (serduszka), combo.
+ * Wywoływana przez gameLoop(), collectToken(), hitByBug(), initLevel().
+ * Nie przyjmuje argumentów, nie zwraca wartości.
+ */
+function updateHUD() {
+  document.getElementById('score-display').textContent  = STATE.score;
+  document.getElementById('level-display').textContent  = STATE.level + 1;
+  document.getElementById('tokens-display').textContent =
+    `${STATE.totalTokens - STATE.tokensLeft} / ${STATE.totalTokens}`;
+
+  // Życia jako serduszka
+  const hearts = '♥ '.repeat(STATE.lives).trim() || '✕';
+  document.getElementById('lives-display').textContent = hearts;
+
+  // Combo — wyróżnij gdy > 1
+  const comboEl = document.getElementById('combo-display');
+  comboEl.textContent = `x${STATE.combo}`;
+  comboEl.style.color = STATE.combo > 1 ? '#ffcc00' : '#00ff41';
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 10. OVERLAY (EKRANY MENU)
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * showOverlay() — wyświetla nakładkę z ekranem menu.
+ * Generuje HTML dla ekranów: 'gameover', 'win', 'pause'.
+ * Wywoływana przez hitByBug(), nextLevel(), togglePause().
+ *
+ * @param {string} type - rodzaj ekranu: 'gameover' | 'win' | 'pause'
+ */
+function showOverlay(type) {
+  const overlay = document.getElementById('overlay');
+  overlay.style.display = 'flex';
+
+  const msgs = {
+    gameover: {
+      title: '> GAME OVER <',
+      text:  `Twój kod się skompilował z błędami...<br>Wynik: <strong style="color:#ffcc00">${STATE.score}</strong> punktów na poziomie ${STATE.level + 1}.`,
+      btn:   '[ SPRÓBUJ PONOWNIE ]',
+      fn:    'startGame()',
+    },
+    win: {
+      title: '> KOMPILACJA OK! <',
+      text:  `Brawo! Ukończyłeś wszystkie poziomy!<br>Końcowy wynik: <strong style="color:#ffcc00">${STATE.score}</strong> punktów.<br>Twój kod działa bezbłędnie!`,
+      btn:   '[ ZAGRAJ PONOWNIE ]',
+      fn:    'startGame()',
+    },
+    pause: {
+      title: '// PAUZA',
+      text:  'Gra zatrzymana.<br><span style="color:#4af0ff">← →</span> ruch &nbsp; <span style="color:#4af0ff">↑ / Spacja</span> skok &nbsp; <span style="color:#4af0ff">P</span> wznów',
+      btn:   '[ WZNÓW ]',
+      fn:    'togglePause()',
+    },
+  };
+
+  const m = msgs[type];
+  overlay.innerHTML = `
+    <h1>${m.title}</h1>
+    <p>${m.text}</p>
+    <button class="btn" onclick="${m.fn}">${m.btn}</button>
+  `;
+}
+
+/**
+ * hideOverlay() — ukrywa nakładkę menu.
+ * Wywoływana przez initLevel() i togglePause().
+ * Nie przyjmuje argumentów, nie zwraca wartości.
+ */
+function hideOverlay() {
+  const overlay = document.getElementById('overlay');
+  overlay.style.display = 'none';
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 11. STEROWANIE KLAWIATURĄ I MYSZĄ
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * onKeyDown() — obsługuje wciśnięcie klawisza.
+ * Zapisuje stan klawisza w STATE.keys, obsługuje pauzę.
+ * Zarejestrowana jako event listener 'keydown' na document.
+ *
+ * @param {KeyboardEvent} e - zdarzenie klawiatury
+ */
+function onKeyDown(e) {
+  STATE.keys[e.key] = true;
+
+  if (e.key === 'p' || e.key === 'P') {
+    if (STATE.running || STATE.paused) togglePause();
+  }
+
+  // Zapobiegaj scrollowaniu strony strzałkami i spacją
+  if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+    e.preventDefault();
+  }
+}
+
+/**
+ * onKeyUp() — obsługuje puszczenie klawisza.
+ * Usuwa klawisz ze STATE.keys.
+ * Zarejestrowana jako event listener 'keyup' na document.
+ *
+ * @param {KeyboardEvent} e - zdarzenie klawiatury
+ */
+function onKeyUp(e) {
+  delete STATE.keys[e.key];
+}
+
+/**
+ * onCanvasClick() — obsługuje kliknięcie w canvas (klik = skok).
+ * Umożliwia grę na urządzeniach mobilnych / bez klawiatury.
+ * Zarejestrowana jako event listener 'click' na canvas.
+ *
+ * @param {MouseEvent} e - zdarzenie myszy
+ */
+function onCanvasClick(e) {
+  if (!STATE.running || STATE.paused) return;
+  // Skok
+  if (STATE.player && STATE.player.onGround) {
+    STATE.player.vy = CONFIG.PLAYER_JUMP;
+    STATE.player.onGround = false;
+  }
+}
+
+/**
+ * onCanvasMouseMove() — obsługuje ruch myszy jako alternatywę sterowania.
+ * Przesuwa gracza w kierunku kursora myszy (jeśli dalej niż próg).
+ * Zarejestrowana jako event listener 'mousemove' na canvas.
+ *
+ * @param {MouseEvent} e - zdarzenie myszy z pozycją
+ */
+function onCanvasMouseMove(e) {
+  if (!STATE.running || STATE.paused || !STATE.player) return;
+  const rect      = canvas.getBoundingClientRect();
+  const mouseX    = e.clientX - rect.left;
+  const playerCX  = STATE.player.x + STATE.player.w / 2;
+  const threshold = 20;
+
+  if (mouseX < playerCX - threshold) {
+    STATE.keys['ArrowLeft']  = true;
+    STATE.keys['ArrowRight'] = false;
+  } else if (mouseX > playerCX + threshold) {
+    STATE.keys['ArrowRight'] = true;
+    STATE.keys['ArrowLeft']  = false;
+  } else {
+    delete STATE.keys['ArrowLeft'];
+    delete STATE.keys['ArrowRight'];
+  }
+}
+
+/**
+ * onCanvasMouseLeave() — resetuje ruch myszy gdy kursor opuszcza canvas.
+ * Zapobiega "zawieszeniu" ruchu po opuszczeniu obszaru gry.
+ * Zarejestrowana jako event listener 'mouseleave' na canvas.
+ */
+function onCanvasMouseLeave() {
+  delete STATE.keys['ArrowLeft'];
+  delete STATE.keys['ArrowRight'];
+}
+
+/**
+ * togglePause() — przełącza stan pauzy gry.
+ * Wznawia pętlę gry lub pokazuje ekran pauzy.
+ * Wywoływana przez onKeyDown() (klawisz P) i showOverlay('pause').
+ * Nie przyjmuje argumentów, nie zwraca wartości.
+ */
+function togglePause() {
+  if (STATE.gameOver || STATE.won) return;
+
+  STATE.paused = !STATE.paused;
+  if (STATE.paused) {
+    showOverlay('pause');
+  } else {
+    hideOverlay();
+    STATE.running   = true;
+    STATE.animFrame = requestAnimationFrame(gameLoop);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 12. INICJALIZACJA GRY
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * initBgStars() — inicjalizuje efekt deszczu kodu w tle.
+ * Tworzy ~50 "kolumn" z losowymi symbolami kodu.
+ * Wywoływana raz przez init().
+ * Nie przyjmuje argumentów, nie zwraca wartości.
+ */
+function initBgStars() {
+  const chars = '01{}[];=><!?var let const fn()'.split('');
+  STATE.bgStars = [];
+  for (let i = 0; i < 50; i++) {
+    STATE.bgStars.push({
+      x:     Math.random() * CONFIG.WIDTH,
+      y:     Math.random() * CONFIG.HEIGHT,
+      speed: 0.4 + Math.random() * 0.8,
+      alpha: 0.04 + Math.random() * 0.08,
+      char:  chars[Math.floor(Math.random() * chars.length)],
+    });
+  }
+}
+
+/**
+ * startGame() — uruchamia nową grę od początku.
+ * Resetuje cały STATE, inicjalizuje poziom 1, uruchamia pętlę.
+ * Wywoływana przez kliknięcie przycisku START oraz po Game Over / Win.
+ * Nie przyjmuje argumentów, nie zwraca wartości.
+ */
+function startGame() {
+  // Zatrzymaj poprzednią pętlę
+  if (STATE.animFrame) cancelAnimationFrame(STATE.animFrame);
+
+  // Reset stanu
+  STATE.running   = true;
+  STATE.paused    = false;
+  STATE.gameOver  = false;
+  STATE.won       = false;
+  STATE.score     = 0;
+  STATE.lives     = 3;
+  STATE.level     = 0;
+  STATE.combo     = 1;
+  STATE.comboTimer= 0;
+  STATE.keys      = {};
+
+  initLevel();
+
+  STATE.animFrame = requestAnimationFrame(gameLoop);
+}
+
+/**
+ * init() — jednorazowa inicjalizacja przy załadowaniu strony.
+ * Rejestruje event listenery i uruchamia tło efektowe.
+ * Wywoływana raz na starcie (window DOMContentLoaded).
+ * Nie przyjmuje argumentów, nie zwraca wartości.
+ */
+function init() {
+  initBgStars();
+
+  // Zdarzenia klawiatury
+  document.addEventListener('keydown', onKeyDown);
+  document.addEventListener('keyup',   onKeyUp);
+
+  // Zdarzenia myszy na canvas
+  canvas.addEventListener('click',      onCanvasClick);
+  canvas.addEventListener('mousemove',  onCanvasMouseMove);
+  canvas.addEventListener('mouseleave', onCanvasMouseLeave);
+
+  // Rysuj tło ekranu startowego (bez uruchamiania pętli)
+  drawStartBackground();
+}
+
+/**
+ * drawStartBackground() — rysuje animowane tło na ekranie startowym.
+ * Działa niezależnie od pętli gry, tylko na ekranie powitalnym.
+ * Zatrzymuje się gdy gra się uruchomi (STATE.running === true).
+ * Nie przyjmuje argumentów, nie zwraca wartości.
+ */
+function drawStartBackground() {
+  if (STATE.running) return;
+
+  ctx.fillStyle = '#0d0d0d';
+  ctx.fillRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
+  drawCodeRain();
+
+  requestAnimationFrame(drawStartBackground);
+}
+
+// ── START ────────────────────────────────────────────────────────────────
+init();
+</script>
+</body>
+</html>
